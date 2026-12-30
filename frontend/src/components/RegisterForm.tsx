@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Smartphone } from "lucide-react";
 import { api, post } from "@/lib/api";
 import { ROLES } from "@/lib/roles";
+import PortalSwitcher from "./PortalSwitcher";
 
 type SocietyOpt = { id: number; name: string; flats: { id: number; label: string }[] };
 
@@ -104,6 +105,7 @@ export default function RegisterForm({ role }: { role: "resident" | "guard" | "a
         <Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white">
           <ArrowLeft size={16} /> Back to home
         </Link>
+        <PortalSwitcher current={role} base="register" />
         <div className="glass rounded-3xl p-8 shadow-2xl">
           {step === "email" ? (
             <form onSubmit={verifyEmail} className="space-y-4">

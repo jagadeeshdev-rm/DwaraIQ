@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { post } from "@/lib/api";
 import { ROLES } from "@/lib/roles";
+import PortalSwitcher from "./PortalSwitcher";
 
 const inputCls =
   "w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-teal";
@@ -38,6 +39,7 @@ export default function SuperAdminRegister() {
         <Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white">
           <ArrowLeft size={16} /> Back to home
         </Link>
+        <PortalSwitcher current="superadmin" base="register" />
         <div className="glass rounded-3xl p-8 shadow-2xl">
           {done ? (
             <div className="text-center">

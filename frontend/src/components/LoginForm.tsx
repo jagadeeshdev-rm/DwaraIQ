@@ -8,6 +8,7 @@ import { ArrowLeft, Copy, KeyRound, Smartphone, ShieldCheck } from "lucide-react
 import { useAuth, type User } from "@/lib/auth";
 import { post, type Tokens } from "@/lib/api";
 import { ROLES, type Role } from "@/lib/roles";
+import PortalSwitcher from "./PortalSwitcher";
 
 type Session = Tokens & { user: User };
 type VerifyResp = Partial<Session> & { mfa_required?: boolean; mfa_token?: string; totp_enrolled?: boolean };
@@ -132,6 +133,7 @@ export default function LoginForm({ role }: { role: Role }) {
         <Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white">
           <ArrowLeft size={16} /> Back to home
         </Link>
+        <PortalSwitcher current={role} />
         <div className="glass rounded-3xl p-8 shadow-2xl">
           <span className={`flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${info.accent} text-2xl`}>
             {info.emoji}

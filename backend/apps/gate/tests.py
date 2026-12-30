@@ -4,6 +4,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
@@ -93,6 +94,216 @@ class GateFlow(TestCase):
         self.assertEqual(res.post(f"/api/v1/gate/requests/{lid}/decision", {"decision": "approve"}, format="json").status_code, 200)
         self.assertEqual(res.post(f"/api/v1/gate/requests/{lid}/decision", {"decision": "deny"}, format="json").status_code, 409)
         self.assertEqual(guard.post(f"/api/v1/gate/logs/{lid}/exit").status_code, 200)
+
+    def test_relative_can_come_and_go_for_the_whole_stay(self):
+        res, guard = login("9000000001", "resident"), login("9000000002", "guard")
+
+        def create(days):
+            until = (timezone.now() + timedelta(days=days)).isoformat()
+            return res.post("/api/v1/passes", {"visitor_name": "Lakshmi", "purpose": "Relative", "valid_to": until}, format="json")
+
+        self.assertEqual(create(181).status_code, 400)
+        r = create(30)
+        self.assertEqual(r.status_code, 201, r.content)
+        body = {"pass_id": r.json()["id"]}
+
+        first = guard.post("/api/v1/gate/verify", body, format="json")
+        self.assertEqual(first.status_code, 201, first.content)
+        self.assertEqual(guard.post("/api/v1/gate/verify", body, format="json").status_code, 409)  # already inside
+        self.assertEqual(guard.post(f"/api/v1/gate/logs/{first.json()['id']}/exit").status_code, 200)
+        self.assertEqual(guard.post("/api/v1/gate/verify", body, format="json").status_code, 201)
+
+    def test_extension_quick_visits_and_group_lead(self):
+        from apps.gate.models import GateLog
+
+        res, guard = login("9000000001", "resident"), login("9000000002", "guard")
+        until = (timezone.now() + timedelta(hours=2)).isoformat()
+
+        def create(**body):
+            return res.post("/api/v1/passes", {"visitor_name": "Ravi", **body}, format="json")
+
+        def admit(pid):
+            return guard.post("/api/v1/gate/verify", {"pass_id": pid}, format="json")
+
+        # delivery and cab need no time period
+        for purpose in ["Delivery", "Cab"]:
+            self.assertEqual(create(purpose=purpose).status_code, 201)
+
+        # a group needs the lead's mobile, and everyone is entered under the lead
+        self.assertEqual(create(purpose="Guest", valid_to=until, max_entries=3).status_code, 400)
+        self.assertEqual(create(purpose="Guest", valid_to=until, max_entries=101).status_code, 400)
+        r = create(purpose="Guest", valid_to=until, max_entries=3, visitor_phone="9812345678", extension_minutes=60)
+        self.assertEqual(r.status_code, 201, r.content)
+        pid = r.json()["id"]
+        first, second = admit(pid).json(), admit(pid).json()
+        self.assertEqual([first["visitor_name"], second["visitor_name"]], ["Ravi", "Ravi +1"])
+
+        # extension given up front is added after the period
+        due = parse_datetime(first["exit_due"])
+        self.assertEqual(due - parse_datetime(r.json()["valid_to"]), timedelta(hours=1))
+
+        # extending one member moves the whole group, and only the flat's own resident can
+        other = login("9000000004", "resident")
+        url = f"/api/v1/gate/logs/{second['id']}/extend"
+        self.assertEqual(other.post(url, {"minutes": 30}, format="json").status_code, 404)
+        self.assertEqual(guard.post(url, {"minutes": 30}, format="json").status_code, 403)
+        self.assertEqual(res.post(url, {"minutes": 30}, format="json").status_code, 200)
+        dues = set(GateLog.objects.filter(visitor_pass_id=pid).values_list("exit_due", flat=True))
+        self.assertEqual(dues, {due + timedelta(minutes=30)})
+
+    def test_limits_state_and_record_retention(self):
+        from apps.gate.models import GateLog
+        from apps.passes.models import VisitorPass
+
+        res, guard = login("9000000001", "resident"), login("9000000002", "guard")
+
+        def create(hours=2, **body):
+            until = (timezone.now() + timedelta(hours=hours)).isoformat()
+            return res.post("/api/v1/passes", {"visitor_name": "Meena", "purpose": "Guest", "valid_to": until, **body}, format="json")
+
+        def state(pid):
+            return next((x["state"] for x in res.get("/api/v1/passes").json() if x["id"] == pid), None)
+
+        self.assertEqual(create(hours=25).status_code, 400)
+        self.assertEqual(create(extension_minutes=24 * 60 + 1).status_code, 400)
+        self.assertEqual(create(purpose="Cab", max_entries=5).json()["max_entries"], 1)
+
+        pid = create(extension_minutes=23 * 60).json()["id"]
+        self.assertEqual(state(pid), "Active")
+        log = guard.post("/api/v1/gate/verify", {"pass_id": pid}, format="json").json()
+        self.assertEqual(state(pid), "Inside")
+
+        # 23 h given up front leaves 1 h
+        url = f"/api/v1/gate/logs/{log['id']}/extend"
+        self.assertEqual(res.post(url, {"minutes": 90}, format="json").status_code, 400)
+        self.assertEqual(res.post(url, {"minutes": 60}, format="json").status_code, 200)
+        self.assertEqual(res.post(url, {"minutes": 15}, format="json").status_code, 400)
+
+        GateLog.objects.filter(pk=log["id"]).update(exit_due=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(state(pid), "Overstaying")
+
+        # kept while someone is inside, deleted 30 days after it ended once they have left
+        VisitorPass.objects.filter(pk=pid).update(valid_to=timezone.now() - timedelta(days=31))
+        self.assertEqual(state(pid), "Overstaying")
+        guard.post(f"/api/v1/gate/logs/{log['id']}/exit")
+        self.assertIsNone(state(pid))
+        self.assertFalse(VisitorPass.objects.filter(pk=pid).exists())
+        self.assertTrue(GateLog.objects.filter(pk=log["id"]).exists())
+
+        recent = create().json()["id"]
+        VisitorPass.objects.filter(pk=recent).update(valid_to=timezone.now() - timedelta(days=29))
+        self.assertEqual(state(recent), "Expired")
+
+    def test_relative_extension_is_in_days_up_to_180(self):
+        from apps.passes.models import VisitorPass
+
+        res, guard = login("9000000001", "resident"), login("9000000002", "guard")
+        day = 24 * 60
+
+        def create(extension):
+            until = (timezone.now() + timedelta(days=30)).isoformat()
+            return res.post("/api/v1/passes", {"visitor_name": "Lakshmi", "purpose": "Relative",
+                            "valid_to": until, "extension_minutes": extension}, format="json")
+
+        self.assertEqual(create(181 * day).status_code, 400)
+        r = create(170 * day)
+        self.assertEqual(r.status_code, 201, r.content)
+        pid = r.json()["id"]
+        log = guard.post("/api/v1/gate/verify", {"pass_id": pid}, format="json").json()
+        url = f"/api/v1/gate/logs/{log['id']}/extend"
+        self.assertEqual(res.post(url, {"minutes": 11 * day}, format="json").status_code, 400)
+        self.assertEqual(res.post(url, {"minutes": 10 * day}, format="json").status_code, 200)
+        guard.post(f"/api/v1/gate/logs/{log['id']}/exit")
+
+        # months past valid_to but inside the extension: still admitted, and not purged
+        VisitorPass.objects.filter(pk=pid).update(valid_to=timezone.now() - timedelta(days=100))
+        row = next(x for x in res.get("/api/v1/passes").json() if x["id"] == pid)
+        self.assertEqual(row["status"], "active")
+        self.assertIn(pid, [x["id"] for x in guard.get("/api/v1/gate/expected").json()])
+        self.assertEqual(guard.post("/api/v1/gate/verify", {"pass_id": pid}, format="json").status_code, 201)
+
+    def test_service_visit_needs_code_and_stay_counts_from_entry(self):
+        from apps.gate.models import GateLog
+
+        res, guard = login("9000000001", "resident"), login("9000000002", "guard")
+        body = {"visitor_name": "Mohan", "purpose": "Plumber", "visitor_phone": "9812345678"}
+        self.assertEqual(res.post("/api/v1/passes", {**body, "visitor_phone": ""}, format="json").status_code, 400)
+        self.assertEqual(res.post("/api/v1/passes", {**body, "stay_minutes": 25 * 60}, format="json").status_code, 400)
+        # guests still have to say how long
+        self.assertEqual(res.post("/api/v1/passes", {"visitor_name": "Anu", "purpose": "Guest"}, format="json").status_code, 400)
+
+        r = res.post("/api/v1/passes", body, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        pid, code = r.json()["id"], r.json()["pass_code"]
+        self.assertEqual(r.json()["stay_minutes"], 180)
+        window = parse_datetime(r.json()["valid_to"]) - parse_datetime(r.json()["valid_from"])
+        self.assertEqual(window, timedelta(hours=12))
+
+        row = next(x for x in guard.get("/api/v1/gate/expected").json() if x["id"] == pid)
+        self.assertNotIn("pass_code", row)
+        self.assertEqual(res.get("/api/v1/gate/expected").status_code, 403)
+
+        def verify(**data):
+            return guard.post("/api/v1/gate/verify", data, format="json")
+
+        self.assertEqual(verify().status_code, 400)
+        self.assertEqual(verify(pass_id=pid).status_code, 403)  # no code, no entry
+        wrong = "000000" if code != "000000" else "111111"
+        self.assertEqual(verify(pass_id=pid, pass_code=wrong).status_code, 404)
+        ok = verify(pass_id=pid, pass_code=code)
+        self.assertEqual(ok.status_code, 201, ok.content)
+        self.assertEqual(verify(pass_code=code).status_code, 404)  # single entry
+
+        log = GateLog.objects.get(pk=ok.json()["id"])
+        self.assertEqual(log.exit_due - log.decided_at, timedelta(hours=3))
+        self.assertFalse(log.overdue)
+        GateLog.objects.filter(pk=log.pk).update(exit_due=timezone.now() - timedelta(minutes=1))
+        rows = {x["id"]: x["overdue"] for x in guard.get("/api/v1/muster").json()}
+        self.assertTrue(rows[log.pk])
+
+        # announced for later: listed, but the code does not work yet
+        later = {**body, "valid_from": (timezone.now() + timedelta(hours=2)).isoformat()}
+        r = res.post("/api/v1/passes", later, format="json").json()
+        self.assertIn(r["id"], [x["id"] for x in guard.get("/api/v1/gate/expected").json()])
+        self.assertEqual(verify(pass_code=r["pass_code"]).status_code, 404)
+
+    def test_expired_pass_listed_as_expired(self):
+        from apps.passes.models import VisitorPass
+
+        res = login("9000000001", "resident")
+        p = VisitorPass.objects.get(visitor_name="Ravi Kumar")
+        VisitorPass.objects.filter(pk=p.pk).update(valid_to=timezone.now() - timedelta(minutes=1))
+        rows = {r["id"]: r for r in res.get("/api/v1/passes").json()}
+        self.assertEqual(rows[p.pk]["status"], "expired")
+
+    def test_overstay_flag(self):
+        from apps.gate.models import GateLog
+        from apps.passes.models import VisitorPass
+
+        guard = login("9000000002", "guard")
+        flat = Flat.objects.get(number="402", tower__name="Tower B")
+        GateLog.objects.all().delete()
+        long_ago = timezone.now() - timedelta(hours=5)
+
+        def log(name, **kw):
+            fields = {"society_id": flat.tower.society_id, "flat": flat, "status": "approved", "decided_at": long_ago}
+            return GateLog.objects.create(visitor_name=name, **{**fields, **kw})
+
+        log("late walk-in")
+        log("fresh walk-in", decided_at=timezone.now())
+        log("left", exit_at=timezone.now())
+        log("waiting", status="waiting", decided_at=None)
+        p = VisitorPass.objects.get(visitor_name="Ravi Kumar")  # still valid
+        log("within pass", visitor_pass=p)
+
+        rows = {r["visitor_name"]: r["overdue"] for r in guard.get("/api/v1/muster").json()}
+        self.assertEqual(rows, {"late walk-in": True, "fresh walk-in": False, "within pass": False})
+        stats = {s["label"]: s["value"] for s in guard.get("/api/v1/stats").json()}
+        self.assertEqual(stats["Overstaying"], 1)
+
+        VisitorPass.objects.filter(pk=p.pk).update(valid_to=timezone.now() - timedelta(minutes=1))
+        stats = {s["label"]: s["value"] for s in guard.get("/api/v1/stats").json()}
+        self.assertEqual(stats["Overstaying"], 2)
 
     def test_tenant_isolation(self):
         other_soc = Society.objects.create(name="Other")

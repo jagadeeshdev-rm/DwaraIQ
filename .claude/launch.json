@@ -4,13 +4,13 @@
     {
       "name": "dwaraiq-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "C:/DwaraIQ/frontend"],
+      "runtimeArgs": ["run", "dev", "--prefix", "C:/Projects/DwaraiQQ/frontend"],
       "port": 3000
     },
     {
       "name": "dwaraiq-api",
-      "runtimeExecutable": "C:/DwaraIQ/backend/.venv/Scripts/python.exe",
-      "runtimeArgs": ["C:/DwaraIQ/backend/manage.py", "runserver", "8000", "--noreload"],
+      "runtimeExecutable": "C:/Projects/DwaraiQQ/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/Projects/DwaraiQQ/backend/manage.py", "runserver", "8000", "--noreload"],
       "port": 8000
     }
   ]

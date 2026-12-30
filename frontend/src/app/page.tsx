@@ -3,7 +3,7 @@ import {
   ArrowRight, Baby, BellRing, Camera, CarFront, Clock, Eye, KeyRound,
   PhoneCall, ShieldCheck, Users, WifiOff, Lock, Siren, BadgeCheck,
 } from "lucide-react";
-import { PUBLIC_ROLES, ROLES } from "@/lib/roles";
+import { PUBLIC_ROLES, ROLES, type Role } from "@/lib/roles";
 import Logo from "@/components/Logo";
 
 const FEATURES = [
@@ -82,6 +82,14 @@ export default function Home() {
               <Link href="#how" className="glass rounded-full px-7 py-3.5 font-semibold text-white transition hover:bg-white/10">
                 See how it works
               </Link>
+            </div>
+            <div className="mt-6 flex flex-wrap items-center gap-2 text-sm text-slate-400">
+              <span>Sign in as</span>
+              {PUBLIC_ROLES.map((r) => (
+                <Link key={r} href={`/login/${r}`} className="rounded-full border border-white/15 px-3 py-1 font-medium text-slate-200 transition hover:border-teal hover:text-teal">
+                  {ROLES[r].emoji} {ROLES[r].label}
+                </Link>
+              ))}
             </div>
             <dl className="mt-14 grid max-w-lg grid-cols-4 gap-4">
               {STATS.map(([v, l]) => (
@@ -261,6 +269,13 @@ export default function Home() {
       <footer className="border-t border-white/10 py-10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 text-sm text-slate-500 sm:flex-row">
           <Logo />
+          <nav aria-label="Portal logins" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            {(Object.keys(ROLES) as Role[]).map((r) => (
+              <Link key={r} href={`/login/${r}`} className="transition hover:text-white">
+                {ROLES[r].label} login
+              </Link>
+            ))}
+          </nav>
           <p>© 2026 DwaraIQ · Smart gates for safer communities</p>
         </div>
       </footer>
