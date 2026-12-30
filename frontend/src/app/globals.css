@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root {
+  --navy-950: #070d1f;
+  --navy-900: #0a1230;
+  --navy-800: #0f1c45;
+  --teal: #2dd4bf;
+  --blue: #6c8cff;
+  --ink: #0b1226;
+}
+
+@theme inline {
+  --color-navy-950: var(--navy-950);
+  --color-navy-900: var(--navy-900);
+  --color-navy-800: var(--navy-800);
+  --color-teal: var(--teal);
+  --color-brand-blue: var(--blue);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-poppins);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--navy-950);
+  color: #e6ecff;
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-poppins), system-ui, sans-serif;
+}
+
+.text-gradient {
+  background: linear-gradient(90deg, #2dd4bf, #6c8cff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-hero {
+  background:
+    radial-gradient(60rem 30rem at 80% -10%, rgba(45, 212, 191, 0.22), transparent 60%),
+    radial-gradient(50rem 30rem at -10% 20%, rgba(108, 140, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, #0a1230 0%, #070d1f 100%);
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px);
+}
+
+.card-hover {
+  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.card-hover:hover {
+  transform: translateY(-4px);
+  border-color: rgba(45, 212, 191, 0.5);
+  box-shadow: 0 18px 40px -18px rgba(45, 212, 191, 0.35);
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.animate-float { animation: float 6s ease-in-out infinite; }
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-pop { animation: pop 0.14s ease-out; }
+
+@keyframes ping-slow {
+  0% { transform: scale(1); opacity: 0.6; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.animate-ping-slow { animation: ping-slow 2.4s ease-out infinite; }
+
+/* Dev-only Next.js overlay badge ("N" / "1 Issue"). Errors still go to the console and terminal. */
+nextjs-portal { display: none !important; }

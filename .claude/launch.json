@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dwaraiq-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--prefix", "C:/DwaraIQ/frontend"],
+      "port": 3000
+    },
+    {
+      "name": "dwaraiq-api",
+      "runtimeExecutable": "C:/DwaraIQ/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/DwaraIQ/backend/manage.py", "runserver", "8000", "--noreload"],
+      "port": 8000
+    }
+  ]
+}
